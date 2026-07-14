@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Weighted City Decision Matrix</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+  :root {
+    --navy: #1F4E78;
+    --navy-light: #D9E1F2;
+    --accent: #FFC000;
+    --border: #d7dde3;
+    --text: #1b1f24;
+    --muted: #667085;
+    --bg: #f5f7fa;
+  }
+  * { box-sizing: border-box; }
+  body {
+    font-family: Arial, "Helvetica Neue", Helvetica, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    margin: 0;
+    padding: 24px;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; color: var(--navy); }
+  .subtitle { color: var(--muted); font-size: 13px; margin: 0 0 20px; line-height: 1.5; }
+  .panel {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 20px;
+    margin-bottom: 20px;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+  }
+  .toolbar { display: flex; gap: 10px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+  button {
+    font-family: inherit;
+    font-size: 13px;
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--text);
+    padding: 7px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  button:hover { background: #f0f3f7; }
+  button.primary { background: var(--navy); color: #fff; border-color: var(--navy); }
+  button.primary:hover { background: #163c5c; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  thead th {
+    background: var(--navy);
+    color: #fff;
+    padding: 10px 8px;
+    text-align: center;
+    font-weight: 600;
+    position: sticky; top: 0;
+  }
+  thead th:first-child { text-align: left; }
+  tbody td {
+    border-bottom: 1px solid var(--border);
+    padding: 8px;
+    text-align: center;
+    vertical-align: middle;
+  }
+  tbody td.crit-name { text-align: left; font-weight: 500; }
+  tbody tr:hover { background: #fafbfc; }
+  input[type="number"] {
+    width: 52px;
+    padding: 4px;
+    text-align: center;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    font-family: inherit;
+    font-size: 13px;
+  }
+  input[type="range"] { width: 90px; vertical-align: middle; margin-right: 6px; }
+  .weight-cell { display: flex; align-items: center; justify-content: center; gap: 6px; }
+  input.crit-input {
+    width: 100%;
+    border: none;
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 2px 4px;
+    border-radius: 4px;
+  }
+  input.crit-input:hover, input.crit-input:focus { background: #f0f3f7; outline: none; }
+  input.city-name {
+    border: none;
+    background: transparent;
+    color: #fff;
+    font-family: inherit;
+    font-weight: 600;
+    font-size: 13px;
+    text-align: center;
+    width: 100%;
+  }
+  input.city-name:focus { outline: 1px solid rgba(255,255,255,0.6); border-radius: 4px; }
+  .del-btn {
+    border: none; background: transparent; color: var(--muted); cursor: pointer;
+    font-size: 15px; line-height: 1; padding: 2px 4px;
+  }
+  .del-btn:hover { color: #c0392b; }
+  tfoot td { padding: 10px 8px; text-align: center; font-weight: 700; border-top: 2px solid var(--navy); }
+  tfoot tr.totals td { background: var(--navy-light); }
+  tfoot tr.rank td { font-size: 12px; color: var(--muted); font-weight: 600; }
+  .winner { background: #FFF7DA !important; box-shadow: inset 0 0 0 2px var(--accent); }
+  .medal { font-size: 12px; margin-left: 4px; }
+  canvas { max-height: 320px; }
+  .foot-note { font-size: 11.5px; color: var(--muted); margin-top: 10px; line-height: 1.5; }
+  .add-city-cell { text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Weighted City Decision Matrix</h1>
+  <p class="subtitle">Drag a weight slider or type a score to see rankings update instantly. Edit criterion and city names inline, or add/remove rows and columns. Nothing here is saved to a server — it only lives in this open tab.</p>
+
+  <div class="panel">
+    <div class="toolbar">
+      <button class="primary" id="addCriterion">+ Add criterion</button>
+      <button id="addCity">+ Add city</button>
+      <button id="resetBtn">Reset to defaults</button>
+    </div>
+    <div style="overflow-x:auto;">
+      <table id="matrix">
+        <thead>
+          <tr id="headerRow">
+            <th style="min-width:220px;">Criterion</th>
+            <th style="min-width:110px;">Weight (1&ndash;10)</th>
+          </tr>
+        </thead>
+        <tbody id="matrixBody"></tbody>
+        <tfoot>
+          <tr class="totals" id="totalsRow">
+            <td colspan="2" style="text-align:left;">Weighted score (out of 10)</td>
+          </tr>
+          <tr class="rank" id="rankRow">
+            <td colspan="2" style="text-align:left;">Rank</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    <p class="foot-note">Weighted score = SUMPRODUCT(weights, scores) &divide; total weight, so it always lands on a 0&ndash;10 scale no matter how the weights add up. Score = how well a city delivers on that factor (1 = poor, 10 = excellent). Weight = how much that factor matters to you (1 = barely, 10 = critical).</p>
+  </div>
+
+  <div class="panel">
+    <canvas id="chart"></canvas>
+  </div>
+</div>
+
+<script>
+const DEFAULT_CITIES = ["London", "Toronto", "Montreal", "San Francisco", "New York"];
+const DEFAULT_CRITERIA = [
+  { name: "Cost of living (housing, taxes, daily expenses)", weight: 9, scores: [3, 5, 7, 2, 3] },
+  { name: "Job market & income potential",                    weight: 8, scores: [8, 7, 6, 9, 9] },
+  { name: "Climate & weather",                                 weight: 5, scores: [5, 5, 4, 8, 5] },
+  { name: "Lifestyle & culture (food, nightlife, diversity)",  weight: 7, scores: [9, 7, 8, 8, 10] },
+  { name: "Safety",                                            weight: 6, scores: [7, 8, 8, 5, 6] },
+  { name: "Healthcare access & quality",                       weight: 6, scores: [8, 8, 8, 6, 6] },
+  { name: "Immigration/visa ease & path to residency",         weight: 5, scores: [6, 8, 8, 5, 5] },
+  { name: "Travel connectivity (airport, transit)",            weight: 5, scores: [9, 7, 6, 7, 9] },
+  { name: "Proximity to family & friends",                     weight: 5, scores: [5, 5, 5, 5, 5] },
+];
+
+let cities = [];
+let criteria = [];
+let chart = null;
+
+function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+function loadDefaults() {
+  cities = clone(DEFAULT_CITIES);
+  criteria = clone(DEFAULT_CRITERIA);
+}
+
+function clamp1to10(v) {
+  v = Math.round(Number(v));
+  if (isNaN(v)) v = 1;
+  return Math.min(10, Math.max(1, v));
+}
+
+function computeTotals() {
+  const totalWeight = criteria.reduce((s, c) => s + Number(c.weight), 0) || 1;
+  return cities.map((_, ci) => {
+    const weighted = criteria.reduce((s, c) => s + Number(c.weight) * Number(c.scores[ci] ?? 1), 0);
+    return weighted / totalWeight;
+  });
+}
+
+function render() {
+  const headerRow = document.getElementById('headerRow');
+  const body = document.getElementById('matrixBody');
+  const totalsRow = document.getElementById('totalsRow');
+  const rankRow = document.getElementById('rankRow');
+
+  // Header
+  headerRow.innerHTML = '<th style="min-width:220px;">Criterion</th><th style="min-width:110px;">Weight (1&ndash;10)</th>';
+  cities.forEach((city, ci) => {
+    const th = document.createElement('th');
+    th.style.minWidth = '130px';
+    th.innerHTML = `<div style="display:flex;align-items:center;gap:4px;justify-content:center;">
+        <input class="city-name" data-ci="${ci}" value="${escapeAttr(city)}">
+        <button class="del-btn" data-delcity="${ci}" title="Remove city" style="color:#cbd8ea;">&times;</button>
+      </div>`;
+    headerRow.appendChild(th);
+  });
+  const addTh = document.createElement('th');
+  addTh.style.minWidth = '20px';
+  headerRow.appendChild(addTh);
+
+  // Body
+  body.innerHTML = '';
+  criteria.forEach((c, ri) => {
+    const tr = document.createElement('tr');
+    let rowHtml = `
+      <td class="crit-name">
+        <input class="crit-input" data-ri="${ri}" value="${escapeAttr(c.name)}">
+      </td>
+      <td>
+        <div class="weight-cell">
+          <input type="range" min="1" max="10" value="${c.weight}" data-wr="${ri}">
+          <input type="number" min="1" max="10" value="${c.weight}" data-wn="${ri}">
+        </div>
+      </td>`;
+    cities.forEach((_, ci) => {
+      const val = c.scores[ci] ?? 5;
+      rowHtml += `<td><input type="number" min="1" max="10" value="${val}" data-sr="${ri}" data-sc="${ci}"></td>`;
+    });
+    rowHtml += `<td><button class="del-btn" data-delcrit="${ri}" title="Remove criterion">&times;</button></td>`;
+    tr.innerHTML = rowHtml;
+    body.appendChild(tr);
+  });
+
+  // Totals + rank
+  const totals = computeTotals();
+  const maxTotal = Math.max(...totals);
+  const ranked = totals.map((t, i) => ({ i, t }))
+    .sort((a, b) => b.t - a.t)
+    .map((r, idx) => ({ ...r, rank: idx + 1 }));
+  const rankByCity = {};
+  ranked.forEach(r => rankByCity[r.i] = r.rank);
+
+  totalsRow.innerHTML = '<td colspan="2" style="text-align:left;">Weighted score (out of 10)</td>';
+  totals.forEach((t, ci) => {
+    const td = document.createElement('td');
+    td.textContent = t.toFixed(2);
+    if (t === maxTotal) td.classList.add('winner');
+    totalsRow.appendChild(td);
+  });
+  totalsRow.appendChild(document.createElement('td'));
+
+  rankRow.innerHTML = '<td colspan="2" style="text-align:left;">Rank</td>';
+  totals.forEach((t, ci) => {
+    const td = document.createElement('td');
+    const r = rankByCity[ci];
+    let medal = '';
+    if (r === 1) medal = ' 🏆';
+    td.innerHTML = `#${r}${medal}`;
+    rankRow.appendChild(td);
+  });
+  rankRow.appendChild(document.createElement('td'));
+
+  attachHandlers();
+  renderChart(totals);
+}
+
+function escapeAttr(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+}
+
+function attachHandlers() {
+  document.querySelectorAll('input.crit-input').forEach(el => {
+    el.addEventListener('input', e => {
+      criteria[e.target.dataset.ri].name = e.target.value;
+    });
+  });
+  document.querySelectorAll('input.city-name').forEach(el => {
+    el.addEventListener('input', e => {
+      cities[e.target.dataset.ci] = e.target.value;
+      renderChart(computeTotals());
+      // update chart labels without full re-render to keep focus
+      updateChartLabels();
+    });
+  });
+  document.querySelectorAll('input[data-wr]').forEach(el => {
+    el.addEventListener('input', e => {
+      const ri = e.target.dataset.wr;
+      const v = clamp1to10(e.target.value);
+      criteria[ri].weight = v;
+      syncWeightInputs(ri, v);
+      refreshTotalsOnly();
+    });
+  });
+  document.querySelectorAll('input[data-wn]').forEach(el => {
+    el.addEventListener('change', e => {
+      const ri = e.target.dataset.wn;
+      const v = clamp1to10(e.target.value);
+      criteria[ri].weight = v;
+      syncWeightInputs(ri, v);
+      refreshTotalsOnly();
+    });
+  });
+  document.querySelectorAll('input[data-sr]').forEach(el => {
+    el.addEventListener('change', e => {
+      const ri = e.target.dataset.sr, ci = e.target.dataset.sc;
+      const v = clamp1to10(e.target.value);
+      e.target.value = v;
+      criteria[ri].scores[ci] = v;
+      refreshTotalsOnly();
+    });
+  });
+  document.querySelectorAll('[data-delcrit]').forEach(el => {
+    el.addEventListener('click', e => {
+      const ri = Number(e.target.dataset.delcrit);
+      if (criteria.length <= 1) { alert('Keep at least one criterion.'); return; }
+      criteria.splice(ri, 1);
+      render();
+    });
+  });
+  document.querySelectorAll('[data-delcity]').forEach(el => {
+    el.addEventListener('click', e => {
+      const ci = Number(e.target.dataset.delcity);
+      if (cities.length <= 2) { alert('Keep at least two cities to compare.'); return; }
+      cities.splice(ci, 1);
+      criteria.forEach(c => c.scores.splice(ci, 1));
+      render();
+    });
+  });
+}
+
+function syncWeightInputs(ri, v) {
+  document.querySelector(`input[data-wr="${ri}"]`).value = v;
+  document.querySelector(`input[data-wn="${ri}"]`).value = v;
+}
+
+function refreshTotalsOnly() {
+  const totals = computeTotals();
+  const maxTotal = Math.max(...totals);
+  const ranked = totals.map((t, i) => ({ i, t })).sort((a, b) => b.t - a.t).map((r, idx) => ({ ...r, rank: idx + 1 }));
+  const rankByCity = {}; ranked.forEach(r => rankByCity[r.i] = r.rank);
+
+  const totalsRow = document.getElementById('totalsRow');
+  const rankRow = document.getElementById('rankRow');
+  const totalCells = totalsRow.querySelectorAll('td');
+  const rankCells = rankRow.querySelectorAll('td');
+  totals.forEach((t, ci) => {
+    const td = totalCells[ci + 1];
+    td.textContent = t.toFixed(2);
+    td.classList.toggle('winner', t === maxTotal);
+    const rtd = rankCells[ci + 1];
+    const r = rankByCity[ci];
+    rtd.innerHTML = `#${r}${r === 1 ? ' 🏆' : ''}`;
+  });
+  renderChart(totals);
+}
+
+function updateChartLabels() {
+  if (!chart) return;
+  chart.data.labels = cities;
+  chart.update();
+}
+
+function renderChart(totals) {
+  const ctx = document.getElementById('chart').getContext('2d');
+  const colors = ['#1F4E78', '#2E7D32', '#B8860B', '#8E44AD', '#C0392B', '#16A085', '#D35400', '#2980B9'];
+  if (chart) {
+    chart.data.labels = cities;
+    chart.data.datasets[0].data = totals;
+    chart.update();
+    return;
+  }
+  chart = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: cities,
+      datasets: [{
+        label: 'Weighted score (out of 10)',
+        data: totals,
+        backgroundColor: cities.map((_, i) => colors[i % colors.length]),
+        borderRadius: 4,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false }, title: { display: true, text: 'Weighted totals by city' } },
+      scales: { y: { beginAtZero: true, max: 10 } }
+    }
+  });
+}
+
+document.getElementById('addCriterion').addEventListener('click', () => {
+  criteria.push({ name: 'New criterion', weight: 5, scores: cities.map(() => 5) });
+  render();
+});
+document.getElementById('addCity').addEventListener('click', () => {
+  cities.push(`City ${cities.length + 1}`);
+  criteria.forEach(c => c.scores.push(5));
+  render();
+});
+document.getElementById('resetBtn').addEventListener('click', () => {
+  if (confirm('Reset all weights, scores, and names back to the defaults?')) {
+    loadDefaults();
+    render();
+  }
+});
+
+loadDefaults();
+render();
+</script>
+</body>
+</html>
